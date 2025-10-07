@@ -1,0 +1,678 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>AI Fix Assistant</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <!-- Highlight.js for code syntax highlighting -->
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.7.0/styles/github.min.css" rel="stylesheet">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.7.0/highlight.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.7.0/languages/python.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.7.0/languages/javascript.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.7.0/languages/bash.min.js"></script>
+  <script>hljs.highlightAll();</script>
+  <style>
+    :root {
+      --chat-bg: var(--bs-body-bg);
+      --chat-border: var(--bs-border-color);
+      --chat-text: var(--bs-body-color);
+      --card-bg: var(--bs-card-bg);
+      --card-border: var(--bs-card-border-color);
+    }
+    
+    .chat-msg { 
+      white-space: pre-wrap;
+      background-color: var(--bs-body-bg);
+      border: 1px solid var(--bs-border-color);
+      color: var(--bs-body-color);
+      border-radius: 0.5rem;
+      padding: 0.75rem;
+      margin-bottom: 1rem;
+    }
+    
+    .chat-msg.user {
+      background-color: var(--bs-primary-bg-subtle);
+      border-left: 3px solid var(--bs-primary);
+    }
+    
+    .chat-msg.assistant {
+      background-color: var(--bs-secondary-bg-subtle);
+      border-left: 3px solid var(--bs-secondary);
+    }
+    
+    .chat-msg .timestamp {
+      font-size: 0.75rem;
+      opacity: 0.7;
+      margin-bottom: 0.25rem;
+      display: block;
+    }
+    
+    .form-control, .btn { 
+      border-radius: .5rem; 
+    }
+    
+    code { 
+      color: var(--bs-code-color);
+      background-color: var(--bs-code-bg);
+      padding: 0.2em 0.4em;
+      border-radius: 0.25rem;
+    }
+    
+    /* Fix for form controls in dark mode */
+    [data-bs-theme="dark"] .form-control, 
+    [data-bs-theme="dark"] .form-select {
+      background-color: var(--bs-body-bg);
+      color: var(--bs-body-color);
+      border-color: var(--bs-border-color);
+    }
+    
+    /* Fix for dropdown menus in dark mode */
+    [data-bs-theme="dark"] .dropdown-menu {
+      --bs-dropdown-bg: var(--bs-body-bg);
+      --bs-dropdown-link-color: var(--bs-body-color);
+      --bs-dropdown-link-hover-bg: var(--bs-tertiary-bg);
+      --bs-dropdown-link-hover-color: var(--bs-emphasis-color);
+      border: 1px solid var(--bs-border-color);
+    }
+    
+    /* Fix for cards in dark mode */
+    [data-bs-theme="dark"] .card {
+      --bs-card-bg: var(--bs-body-bg);
+      --bs-card-border-color: var(--bs-border-color);
+    }
+
+    /* Floating button pulse when sidebar is closed */
+    @keyframes pulseBtn {
+      0% { box-shadow: 0 0 0 0 rgba(13,110,253, 0.6); }
+      70% { box-shadow: 0 0 0 12px rgba(13,110,253, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(13,110,253, 0); }
+    }
+    #openChatSidebarBtn.pulse {
+      animation: pulseBtn 1.8s ease-out infinite;
+    }
+  </style>
+</head>
+<body>
+  {% include '_navbar.html' %}
+
+  <div class="container py-4">
+    <div class="row g-3">
+      <div class="col-lg-5">
+        <div class="card h-100">
+          <div class="card-body">
+            <h4 class="card-title">Ask AI to propose a security fix</h4>
+            <p class="small text-muted">Describe the issue, the vulnerable file, stack trace, or what you want to harden. The AI will return structured suggestions you can review and apply.</p>
+            
+            <div class="mb-3">
+              <div class="row g-2">
+                <div class="col-md-6">
+                  <label class="form-label">CVE ID (optional)</label>
+                  <input id="cveId" class="form-control" placeholder="e.g., CVE-2021-44228" />
+                </div>
+                <div class="col-md-6">
+                  <label class="form-label">Vulnerable file(s) (optional)</label>
+                  <input id="vulnFiles" class="form-control" placeholder="e.g., dashboard.py, verifier.py" />
+                </div>
+              </div>
+            </div>
+            <div class="mb-3">
+              <label class="form-label">Code snippet (optional)</label>
+              <textarea id="codeSnippet" class="form-control" rows="6" placeholder="Paste the vulnerable code, stack trace, or config here..."></textarea>
+            </div>
+            <div class="d-flex gap-2 mb-2">
+              <button id="composeBtn" type="button" class="btn btn-outline-secondary btn-sm">Compose prompt</button>
+              <small class="text-muted">This will assemble a precise prompt focusing on secure code changes and exact replacements.</small>
+            </div>
+            <div class="mb-3">
+              <label class="form-label">Your prompt</label>
+              <textarea id="aiPrompt" class="form-control" rows="10" placeholder="Describe the vulnerability and where it lives; the AI will return concrete find/replace patches with rationale."></textarea>
+            </div>
+            <div class="d-grid gap-2">
+              <button id="askBtn" class="btn btn-primary">Ask AI</button>
+            </div>
+            <div id="askAlert" class="mt-3 d-none"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="col-lg-7">
+        <div class="card h-100">
+          <div class="card-body">
+            <div class="d-flex align-items-center justify-content-between mb-2">
+              <h4 class="card-title mb-0">Suggestions</h4>
+              <button id="applyAllBtn" class="btn btn-sm btn-success d-none">Fix with AI (All)</button>
+            </div>
+            <div id="summary" class="chat-msg small text-muted mb-3"></div>
+            <div id="suggestions"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="row g-3 mt-1">
+      <div class="col-12">
+        <div class="card">
+          <div class="card-body">
+            <div class="d-flex align-items-center justify-content-between mb-2">
+              <h5 class="card-title mb-0">Chat with AI</h5>
+              <div class="d-flex gap-2">
+                <button id="toggleChatBtn" class="btn btn-sm btn-outline-secondary">Minimize</button>
+                <button id="downloadChatBtn" class="btn btn-sm btn-outline-light">Download</button>
+                <button id="newConvBtn" class="btn btn-sm btn-outline-primary">New conversation</button>
+                <button id="clearChatBtn" class="btn btn-sm btn-outline-danger">Clear chat</button>
+              </div>
+            </div>
+            <div id="chatBox" class="p-2" style="background:#0b0f14;border:1px solid #30363d;border-radius:.5rem; max-height: 320px; overflow:auto;"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="row g-3 mt-1">
+      <div class="col-12">
+        <div class="card">
+          <div class="card-body">
+            <div class="d-flex align-items-center justify-content-between mb-2">
+              <h5 class="card-title mb-0">Archives</h5>
+              <small class="text-muted">Previously saved conversations (local only)</small>
+            </div>
+            <div id="archivesBox" class="small"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating button to open slide-in AI chat -->
+  <button id="openChatSidebarBtn" class="btn btn-primary" style="position: fixed; right: 16px; bottom: 16px; z-index: 1050; border-radius: 999px; box-shadow: 0 6px 20px rgba(0,0,0,.25);">
+    AI Chat
+  </button>
+
+  <!-- Backdrop for click-outside-to-close -->
+  <div id="chatBackdrop" style="display:none; position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 1040;"></div>
+
+  <!-- Slide-in AI chat sidebar -->
+  <div id="chatSidebar" style="position: fixed; top: 0; right: -380px; height: 100%; width: 360px; max-width: 90vw; background: var(--card-bg); color: var(--chat-text); border-left: 1px solid var(--chat-border); box-shadow: -6px 0 20px rgba(0,0,0,.25); transition: right .25s ease; z-index: 1051; display: flex; flex-direction: column;">
+    <div style="padding: 12px 12px; border-bottom: 1px solid var(--chat-border); display:flex; align-items:center; justify-content: space-between;">
+      <div class="fw-semibold">AI Chat</div>
+      <button id="closeChatSidebarBtn" class="btn btn-sm btn-outline-secondary" title="Close sidebar" aria-label="Close sidebar" style="line-height:1; width: 34px; height: 30px; display: inline-flex; align-items:center; justify-content:center;">
+        &times;
+      </button>
+    </div>
+    <div id="chatSidebarBody" style="padding: 12px; overflow-y: auto; flex: 1;">
+      <div class="text-muted small">Ask the AI anything about your code. The result summary will also appear in the Suggestions panel.</div>
+      <div id="chatSidebarMsgs" class="mt-2"></div>
+    </div>
+    <div style="padding: 10px; border-top: 1px solid var(--chat-border);">
+      <div class="input-group">
+        <input id="chatInput" type="text" class="form-control" placeholder="Type your message..." />
+        <button id="chatSendBtn" class="btn btn-primary">
+          <span class="spinner-border spinner-border-sm d-none" role="status" aria-hidden="true" id="chatSendSpinner"></span>
+          <span id="chatSendLabel">Send</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Theme handling
+    function applyTheme(theme) {
+      document.documentElement.setAttribute('data-bs-theme', theme);
+      // Update code block themes
+      const isDark = theme === 'dark';
+      const codeBlocks = document.querySelectorAll('pre code');
+      codeBlocks.forEach(block => {
+        block.classList.toggle('dark', isDark);
+      });
+    }
+
+    // Initialize theme from localStorage or system preference
+    function initTheme() {
+      const savedTheme = localStorage.getItem('spm_theme') || 
+        (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      applyTheme(savedTheme);
+    }
+
+    // Listen for theme changes
+    document.addEventListener('DOMContentLoaded', () => {
+      initTheme();
+      // Watch for system theme changes
+      window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', e => {
+        if (!localStorage.getItem('spm_theme')) {
+          applyTheme(e.matches ? 'dark' : 'light');
+        }
+      });
+    });
+
+    const askBtn = document.getElementById('askBtn');
+    const applyAllBtn = document.getElementById('applyAllBtn');
+    const promptEl = document.getElementById('aiPrompt');
+    const suggestionsEl = document.getElementById('suggestions');
+    const summaryEl = document.getElementById('summary');
+    const alertBox = document.getElementById('askAlert');
+    const chatBox = document.getElementById('chatBox');
+    const clearChatBtn = document.getElementById('clearChatBtn');
+    const toggleChatBtn = document.getElementById('toggleChatBtn');
+    const downloadChatBtn = document.getElementById('downloadChatBtn');
+    const newConvBtn = document.getElementById('newConvBtn');
+    const archivesBox = document.getElementById('archivesBox');
+    const cveId = document.getElementById('cveId');
+    const vulnFiles = document.getElementById('vulnFiles');
+    const codeSnippet = document.getElementById('codeSnippet');
+    const composeBtn = document.getElementById('composeBtn');
+
+    function showAlert(html, cls = 'alert-info') {
+      alertBox.className = `alert ${cls}`;
+      alertBox.innerHTML = html;
+      alertBox.classList.remove('d-none');
+    }
+
+    composeBtn.addEventListener('click', () => {
+      const cve = (cveId.value || '').trim();
+      const files = (vulnFiles.value || '').trim();
+      const code = (codeSnippet.value || '').trim();
+      let lines = [];
+      if (cve) lines.push(`CVE: ${cve}`);
+      if (files) lines.push(`Files: ${files}`);
+      if (code) lines.push(`Snippet:\n${code}`);
+      lines.push(`Task: Provide secure code fixes as a structured JSON with changes[]. Each change must include: file, rationale (why), find (exact text), replace (secure text). Avoid broad diffs; use small find/replace patches only.`);
+      lines.push(`Constraints: Follow least privilege, input validation, output encoding as relevant. Cite the mitigation rationale. No placeholder text.`);
+      const composed = lines.join('\n');
+      const existing = (promptEl.value || '').trim();
+      promptEl.value = existing ? (existing + '\n\n' + composed) : composed;
+    });
+
+    function hideAlert() { alertBox.classList.add('d-none'); }
+
+    // ---- Persistent chat helpers ----
+    function _loadChat(){
+      try { return JSON.parse(localStorage.getItem('ai_fix_chat')||'[]'); } catch { return []; }
+    }
+    function _saveChat(msgs){
+      try { localStorage.setItem('ai_fix_chat', JSON.stringify(msgs)); } catch {}
+    }
+    function renderChat() {
+      const msgs = _loadChat();
+      chatBox.innerHTML = '';
+      msgs.forEach((msg, i) => {
+        const div = document.createElement('div');
+        div.className = `chat-msg ${msg.role === 'user' ? 'user' : 'assistant'} mb-2`;
+        
+        // Format timestamp
+        const timestamp = new Date(msg.ts).toLocaleTimeString([], { 
+          hour: '2-digit', 
+          minute: '2-digit',
+          hour12: true
+        });
+        
+        // Create message content with proper escaping
+        const content = document.createElement('div');
+        content.className = 'message-content';
+        
+        // Add header with role and timestamp
+        const header = document.createElement('div');
+        header.className = 'd-flex justify-content-between align-items-center mb-1';
+        header.innerHTML = `
+          <span class="fw-bold">${msg.role === 'user' ? 'You' : 'AI Assistant'}</span>
+          <small class="text-muted timestamp">${timestamp}</small>
+        `;
+        
+        // Add message text with proper line breaks and code formatting
+        const text = document.createElement('div');
+        text.className = 'message-text';
+        
+        // Simple markdown-style code block handling
+        let messageText = msg.text;
+        messageText = messageText.replace(/```(\w*)\n([\s\S]*?)\n```/g, 
+          '<pre class="p-2 bg-light rounded"><code class="d-block" style="white-space: pre-wrap">$2</code></pre>');
+        messageText = messageText.replace(/`([^`]+)`/g, 
+          '<code class="bg-light px-1 rounded">$1</code>');
+        messageText = messageText.replace(/\n/g, '<br>');
+        
+        text.innerHTML = messageText;
+        
+        // Assemble the message
+        content.appendChild(header);
+        content.appendChild(text);
+        div.appendChild(content);
+        
+        chatBox.appendChild(div);
+      });
+      
+      // Apply syntax highlighting to code blocks
+      document.querySelectorAll('pre code').forEach((block) => {
+        // This is a simple approach - you might want to use a proper syntax highlighter
+        hljs.highlightElement(block);
+      });
+      
+      chatBox.scrollTop = chatBox.scrollHeight;
+      // Wire copy buttons
+      chatBox.querySelectorAll('button[data-copy-idx]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const idx = parseInt(btn.getAttribute('data-copy-idx'), 10);
+          const msgs = _loadChat();
+          const t = msgs[idx]?.text || '';
+          navigator.clipboard.writeText(t);
+          btn.textContent = 'Copied';
+          setTimeout(()=>btn.textContent='Copy',1200);
+        });
+      });
+    }
+    function addMessage(role, text){
+      const msgs = _loadChat();
+      msgs.push({ role, text, ts: Date.now() });
+      _saveChat(msgs);
+      renderChat();
+    }
+    clearChatBtn.addEventListener('click', () => {
+      _saveChat([]);
+      renderChat();
+    });
+    // Minimize / expand chat (persisted)
+    function _saveCollapsed(v){ try { localStorage.setItem('ai_fix_chat_collapsed', v ? '1' : '0'); } catch {} }
+    function _loadCollapsed(){ try { return localStorage.getItem('ai_fix_chat_collapsed') === '1'; } catch { return false; } }
+    function applyCollapsed(){
+      const collapsed = _loadCollapsed();
+      chatBox.style.display = collapsed ? 'none' : 'block';
+      toggleChatBtn.textContent = collapsed ? 'Expand' : 'Minimize';
+    }
+    toggleChatBtn.addEventListener('click', () => { _saveCollapsed(!_loadCollapsed()); applyCollapsed(); });
+
+    // Download chat transcript (Markdown)
+    downloadChatBtn.addEventListener('click', () => {
+      const msgs = _loadChat();
+      const lines = [
+        `# AI Fix Chat Transcript`,
+        `Generated: ${new Date().toLocaleString()}`,
+        ''
+      ];
+      msgs.forEach(m => {
+        const who = m.role === 'user' ? 'User' : 'AI';
+        const ts = new Date(m.ts || Date.now()).toLocaleString();
+        lines.push(`## ${who} — ${ts}`);
+        lines.push('');
+        lines.push((m.text || ''));
+        lines.push('');
+      });
+      const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `ai-fix-chat-${Date.now()}.md`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    });
+
+    // New conversation: archive current chat then clear
+    function _loadArchives(){ try { return JSON.parse(localStorage.getItem('ai_fix_chat_archives')||'[]'); } catch { return []; } }
+    function _saveArchives(arr){ try { localStorage.setItem('ai_fix_chat_archives', JSON.stringify(arr)); } catch {} }
+    function renderArchives(){
+      const items = _loadArchives();
+      if (!items.length){ archivesBox.innerHTML = '<span class="text-muted">No archives yet.</span>'; return; }
+      const list = document.createElement('div');
+      items.forEach((a, i) => {
+        const row = document.createElement('div');
+        row.className = 'd-flex align-items-center justify-content-between border-bottom py-2';
+        const started = new Date(a.startedAt || Date.now()).toLocaleString();
+        const ended = new Date(a.endedAt || Date.now()).toLocaleString();
+        const count = (a.messages || []).length;
+        row.innerHTML = `<div><b>Conversation ${i+1}</b> — ${count} message${count>1?'s':''} <span class="text-muted">(${started} → ${ended})</span></div>
+          <div class="d-flex gap-2">
+            <button class="btn btn-sm btn-outline-primary" data-restore="${i}">Restore</button>
+            <button class="btn btn-sm btn-outline-danger" data-delete="${i}">Delete</button>
+          </div>`;
+        list.appendChild(row);
+      });
+      archivesBox.innerHTML = '';
+      archivesBox.appendChild(list);
+      // Wire actions
+      archivesBox.querySelectorAll('[data-restore]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const i = parseInt(btn.getAttribute('data-restore'), 10);
+          const items = _loadArchives();
+          const chosen = items[i];
+          if (!chosen) return;
+          _saveChat(chosen.messages || []);
+          renderChat();
+          showAlert('Conversation restored.', 'alert-info');
+        });
+      });
+      archivesBox.querySelectorAll('[data-delete]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const i = parseInt(btn.getAttribute('data-delete'), 10);
+          const items = _loadArchives();
+          items.splice(i,1);
+          _saveArchives(items);
+          renderArchives();
+        });
+      });
+    }
+    newConvBtn.addEventListener('click', () => {
+      const msgs = _loadChat();
+      if (msgs.length) {
+        const archives = _loadArchives();
+        archives.push({ startedAt: msgs[0]?.ts || Date.now(), endedAt: Date.now(), messages: msgs });
+        _saveArchives(archives);
+      }
+      _saveChat([]);
+      renderChat();
+      showAlert('Started a new conversation. Previous chat archived locally.', 'alert-info');
+      renderArchives();
+    });
+
+    // Initial render + collapsed state
+    renderChat();
+    applyCollapsed();
+    renderArchives();
+
+    function renderSuggestion(ch, idx) {
+      const card = document.createElement('div');
+      card.className = 'card mb-3';
+      card.innerHTML = `
+        <div class="card-body">
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <div class="fw-semibold">Change #${idx+1} — <code>${ch.file || ''}</code></div>
+            <button class="btn btn-sm btn-outline-success" data-idx="${idx}">Fix with AI</button>
+          </div>
+          <div class="small text-muted mb-2">${ch.rationale || ''}</div>
+          <div class="row g-2">
+            <div class="col-md-6">
+              <div class="small text-muted">Find</div>
+              <pre class="p-2 bg-dark text-light" style="border-radius:.5rem; max-height: 260px; overflow:auto;">${(ch.find || '').replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}</pre>
+            </div>
+            <div class="col-md-6">
+              <div class="small text-muted">Replace</div>
+              <pre class="p-2 bg-dark text-light" style="border-radius:.5rem; max-height: 260px; overflow:auto;">${(ch.replace || '').replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}</pre>
+            </div>
+          </div>
+        </div>`;
+      const btn = card.querySelector('button[data-idx]');
+      btn.addEventListener('click', () => applyFixes([ch]));
+      suggestionsEl.appendChild(card);
+    }
+
+    
+
+    async function applyFixes(changes) {
+      try {
+        showAlert('Applying changes…', 'alert-warning');
+        const r = await fetch('/ai_apply_fix', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ changes })
+        });
+        let bodyText = '';
+        try { bodyText = await r.text(); } catch(_) {}
+        let j = {};
+        try { j = bodyText ? JSON.parse(bodyText) : {}; } catch(_) {}
+        if (!r.ok || j.error) {
+          showAlert(`Apply failed (${r.status}): ${j.error || bodyText || 'Unknown error'}`, 'alert-danger');
+          return;
+        }
+        const lines = (j.results || []).map(x => `• <code>${x.file}</code>: <b>${x.status}</b>${x.reason ? ' — ' + x.reason : ''}`);
+        showAlert(`Apply results:<br>${lines.join('<br>')}`, 'alert-info');
+      } catch (e) {
+        showAlert('Failed to apply changes: ' + e, 'alert-danger');
+      }
+    }
+
+    
+
+    askBtn.addEventListener('click', async () => {
+      hideAlert();
+      let message = (promptEl.value || '').trim();
+      if (!message) {
+        // Auto-compose a remediation prompt from CVE / files / snippet
+        const cve = (cveId.value || '').trim();
+        const files = (vulnFiles.value || '').trim();
+        const code = (codeSnippet.value || '').trim();
+        let lines = [];
+        if (cve) lines.push(`CVE: ${cve}`);
+        if (files) lines.push(`Files: ${files}`);
+        if (code) lines.push(`Snippet:\n${code}`);
+        lines.push(`Task: Provide secure code fixes as a structured JSON with changes[]. Each change must include: file, rationale (why), find (exact text), replace (secure text). Avoid broad diffs; use small find/replace patches only.`);
+        lines.push(`Constraints: Follow least privilege, input validation, output encoding as relevant. Cite the mitigation rationale. No placeholder text.`);
+        message = lines.join('\n');
+        promptEl.value = message;
+      }
+      if (!message.trim()) {
+        showAlert('Please enter a description of the issue to fix.', 'alert-warning');
+        return;
+      }
+      try {
+        addMessage('user', message);
+        showAlert('Contacting AI…', 'alert-warning');
+        const r = await fetch('/ai_fix_chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message })
+        });
+        let bodyText = '';
+        try { bodyText = await r.text(); } catch(_) {}
+        let j = {};
+        try { j = bodyText ? JSON.parse(bodyText) : {}; } catch(_) {}
+        if (!r.ok || j.error) {
+          showAlert(`AI request failed (${r.status}): ${j.error || bodyText || 'Unknown error'}`, 'alert-danger');
+          return;
+        }
+        suggestionsEl.innerHTML = '';
+        const changes = j.changes || [];
+        summaryEl.textContent = j.summary || '';
+        const chatNote = (j.summary || '') + (changes.length ? `\n\n(${changes.length} change${changes.length>1?'s':''} proposed below)` : '');
+        if (chatNote.trim()) addMessage('assistant', chatNote);
+        if (changes.length){
+          const byFile = {};
+          changes.forEach(ch => { const f = (ch.file||''); byFile[f] = (byFile[f]||0)+1; });
+          const lines = Object.entries(byFile).map(([f,c]) => `• ${f}: ${c} change${c>1?'s':''}`);
+          addMessage('assistant', `Proposed patch summary:\n${lines.join('\n')}`);
+        }
+        if (changes.length === 0) {
+          showAlert('No concrete suggestions returned. Please refine your prompt with filenames and snippets.', 'alert-info');
+          applyAllBtn.classList.add('d-none');
+          return;
+        }
+        changes.forEach((ch, i) => renderSuggestion(ch, i));
+        applyAllBtn.onclick = () => applyFixes(changes);
+        applyAllBtn.classList.remove('d-none');
+        hideAlert();
+      } catch (e) {
+        showAlert('AI request failed: ' + e, 'alert-danger');
+      }
+    });
+    renderArchives();
+
+    // ===== Slide-in AI chat sidebar =====
+    const chatSidebar = document.getElementById('chatSidebar');
+    const chatBackdrop = document.getElementById('chatBackdrop');
+    const openChatSidebarBtn = document.getElementById('openChatSidebarBtn');
+    const closeChatSidebarBtn = document.getElementById('closeChatSidebarBtn');
+    const chatSidebarMsgs = document.getElementById('chatSidebarMsgs');
+    const chatInput = document.getElementById('chatInput');
+    const chatSendBtn = document.getElementById('chatSendBtn');
+
+    function openChatSidebar(){
+      chatSidebar.style.right = '0px';
+      chatBackdrop.style.display = 'block';
+      setTimeout(() => chatInput?.focus(), 50);
+      try { localStorage.setItem('ai_fix_sidebar_open', '1'); } catch {}
+      openChatSidebarBtn.classList.remove('pulse');
+    }
+    function closeChatSidebar(){
+      chatSidebar.style.right = '-380px';
+      chatBackdrop.style.display = 'none';
+      try { localStorage.setItem('ai_fix_sidebar_open', '0'); } catch {}
+      openChatSidebarBtn.classList.add('pulse');
+    }
+    function appendSideMsg(role, text){
+      const wrap = document.createElement('div');
+      wrap.className = 'chat-msg ' + (role === 'user' ? 'user' : 'assistant');
+      const ts = new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+      wrap.innerHTML = `<span class="timestamp">${ts}</span>${(text||'').replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])).replace(/\n/g,'<br>')}`;
+      chatSidebarMsgs.appendChild(wrap);
+      chatSidebarMsgs.parentElement.scrollTop = chatSidebarMsgs.parentElement.scrollHeight;
+    }
+    openChatSidebarBtn.addEventListener('click', openChatSidebar);
+    closeChatSidebarBtn.addEventListener('click', closeChatSidebar);
+    chatBackdrop.addEventListener('click', closeChatSidebar); // click outside to close
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeChatSidebar(); });
+
+    async function sendSidebarMessage(){
+      const msg = (chatInput.value || '').trim();
+      if (!msg) return;
+      appendSideMsg('user', msg);
+      // Mirror to main transcript as well
+      try { addMessage('user', msg); } catch {}
+      chatInput.value = '';
+      // Set loading state
+      const spinner = document.getElementById('chatSendSpinner');
+      const label = document.getElementById('chatSendLabel');
+      const btn = document.getElementById('chatSendBtn');
+      spinner.classList.remove('d-none');
+      label.textContent = 'Sending...';
+      btn.disabled = true;
+      try {
+        const r = await fetch('/ai_fix_chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: msg })
+        });
+        let text = '';
+        try { text = await r.text(); } catch {}
+        let j = {}; try { j = text ? JSON.parse(text) : {}; } catch {}
+        if (!r.ok || j.error){
+          appendSideMsg('assistant', `Error: ${j.error || text || 'Unknown error'}`);
+          try { addMessage('assistant', `Error: ${j.error || text || 'Unknown error'}`); } catch {}
+          return;
+        }
+        // Prefer summary for chat, and inform about suggestions panel
+        const changes = j.changes || [];
+        const note = (j.summary || 'Done.') + (changes.length ? `\n\n(${changes.length} change${changes.length>1?'s':''} proposed in Suggestions panel)` : '');
+        appendSideMsg('assistant', note);
+        // Mirror to main transcript
+        try { addMessage('assistant', note); } catch {}
+      } catch (e) {
+        appendSideMsg('assistant', 'Request failed: ' + e);
+        try { addMessage('assistant', 'Request failed: ' + e); } catch {}
+      }
+      // Clear loading state
+      spinner.classList.add('d-none');
+      label.textContent = 'Send';
+      btn.disabled = false;
+    }
+    chatSendBtn.addEventListener('click', sendSidebarMessage);
+    chatInput.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendSidebarMessage(); }});
+
+    // Restore last sidebar open state
+    try {
+      if (localStorage.getItem('ai_fix_sidebar_open') === '1') {
+        openChatSidebar();
+      } else {
+        openChatSidebarBtn.classList.add('pulse');
+      }
+    } catch {}
+  </script>
+</body>
+</html>

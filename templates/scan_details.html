@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Scan Details</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+</head>
+<body>
+{% include '_navbar.html' %}
+<div class="container mt-5">
+    <h1>Scan Details</h1>
+
+    <div class="mb-3">
+        <p><strong>Software:</strong> {{ head['software_name'] }} &nbsp; <strong>Version:</strong> {{ head['version'] }}</p>
+        <p><strong>Date:</strong> {{ head['scan_date'] }}</p>
+        <p>
+            <a class="btn btn-sm btn-secondary" href="/history">Back</a>
+            <a class="btn btn-sm btn-outline-primary" href="/report?id={{ head['id'] }}">Download PDF</a>
+        </p>
+    </div>
+
+    <table class="table table-hover table-bordered align-middle">
+        <thead class="table-light">
+        <tr>
+            <th>#</th>
+            <th>CVE</th>
+            <th>Severity</th>
+            <th>AI Affected</th>
+            <th>Patch Link</th>
+            <th>Description</th>
+            <th>Recommendation</th>
+        </tr>
+        </thead>
+        <tbody>
+        {% for r in results %}
+            <tr>
+                <td>{{ loop.index }}</td>
+                <td>{{ r['cve_id'] }}</td>
+                <td>{{ r['severity'] or '—' }}</td>
+                <td>
+                    {% if r['ai_status'] %}
+                        <span class="badge {% if r['ai_status'].lower() == 'yes' %}bg-danger{% elif r['ai_status'].lower() == 'no' %}bg-success{% else %}bg-secondary{% endif %}">
+                            {{ r['ai_status']|upper }}
+                        </span>
+                    {% else %}
+                        <span class="badge bg-secondary">N/A</span>
+                    {% endif %}
+                </td>
+                <td>
+                    {% if r['patch_link'] %}
+                        <a href="{{ r['patch_link'] }}" target="_blank">Patch</a>
+                    {% else %}
+                        —
+                    {% endif %}
+                </td>
+                <td style="max-width: 480px; white-space: pre-wrap;">{{ r['description'] }}</td>
+                <td style="max-width: 320px; white-space: pre-wrap;">{{ r.get('recommendation', '') }}</td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+</body>
+</html>

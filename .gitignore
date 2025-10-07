@@ -1,0 +1,15 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+scan_history.db
+uploads/
+# Generated reports and presentations
+*.pdf
+*.pptx
+*.docx
+# OS/editor files
+.DS_Store
+*.log
+# Node/npm cache if any
+node_modules/

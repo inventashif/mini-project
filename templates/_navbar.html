@@ -1,0 +1,124 @@
+<nav class="navbar navbar-expand-lg navbar-dark bg-dark">
+  <div class="container">
+    <a class="navbar-brand" href="{{ '/dashboard' if current_user else '/' }}">Security Patch Monitor</a>
+    <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarsExample" aria-controls="navbarsExample" aria-expanded="false" aria-label="Toggle navigation">
+      <span class="navbar-toggler-icon"></span>
+    </button>
+    <div class="collapse navbar-collapse" id="navbarsExample">
+      <ul class="navbar-nav ms-auto mb-2 mb-lg-0">
+        {% if current_user %}
+          <li class="nav-item"><a class="nav-link" href="/groups">Groups</a></li>
+          <li class="nav-item"><a class="nav-link" href="/ai_fix">AI Fix</a></li>
+          <li class="nav-item"><a class="nav-link" href="/imports">Imports</a></li>
+          <li class="nav-item"><a class="nav-link" href="/recent_scans">Recent Scans</a></li>
+          <li class="nav-item"><a class="nav-link" href="/history">History</a></li>
+          <li class="nav-item position-relative">
+            <a class="nav-link" href="/notifications">Notifications</a>
+            {% if unread and unread > 0 %}
+            <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger">{{ unread }}</span>
+            {% endif %}
+          </li>
+          <li class="nav-item"><a class="nav-link" href="/settings">Settings</a></li>
+          <li class="nav-item dropdown">
+            <a class="nav-link dropdown-toggle" href="#" id="userMenu" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+              {{ current_user.name or current_user.email }}
+            </a>
+            <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="userMenu">
+              <li><a class="dropdown-item" href="/logout">Logout</a></li>
+            </ul>
+          </li>
+        {% else %}
+          <li class="nav-item"><a class="nav-link" href="/login">Login</a></li>
+          <li class="nav-item"><a class="nav-link" href="/register">Register</a></li>
+        {% endif %}
+        <li class="nav-item">
+          <button id="themeToggle" class="btn btn-sm btn-outline-light ms-2" type="button">Toggle Theme</button>
+        </li>
+      </ul>
+    </div>
+  </div>
+</nav>
+<script>
+  (function() {
+    const key = 'spm_theme';
+    const btn = document.getElementById('themeToggle');
+    const apply = (mode) => { document.documentElement.setAttribute('data-bs-theme', mode); };
+    const current = localStorage.getItem(key) || 'light';
+    apply(current);
+    if (btn) {
+      btn.addEventListener('click', () => {
+        const next = (localStorage.getItem(key) || 'light') === 'light' ? 'dark' : 'light';
+        localStorage.setItem(key, next);
+        apply(next);
+      });
+    }
+  })();
+</script>
+
+<!-- Floating AI Fix panel (available on all pages) -->
+<style>
+  #aiFixFloatBtn {
+    position: fixed;
+    right: 20px;
+    bottom: 20px;
+    z-index: 1055;
+    border-radius: 999px;
+    box-shadow: 0 4px 14px rgba(0,0,0,.3);
+  }
+  #aiFixDrawer {
+    position: fixed;
+    top: 0; right: 0; height: 100vh; width: min(560px, 42vw);
+    background: var(--bs-body-bg, #fff);
+    border-left: 1px solid rgba(0,0,0,.1);
+    transform: translateX(100%);
+    transition: transform .25s ease-in-out;
+    z-index: 1050;
+    display: flex; flex-direction: column;
+  }
+  #aiFixDrawer.show { transform: translateX(0); }
+  #aiFixDrawerHeader { display:flex; align-items:center; justify-content: space-between; padding: .75rem 1rem; border-bottom: 1px solid rgba(0,0,0,.1); }
+  #aiFixDrawer iframe { border: 0; width: 100%; height: 100%; }
+</style>
+
+<button id="aiFixFloatBtn" class="btn btn-primary" title="AI Fix">
+  <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="currentColor" viewBox="0 0 16 16">
+    <path d="M8 0a5 5 0 0 0-5 5c0 1.657.895 3.11 2.222 3.934C5.084 10.722 3.5 12.084 3.5 14h1c0-1.657 1.567-3 3.5-3s3.5 1.343 3.5 3h1c0-1.916-1.584-3.278-1.722-5.066A4.993 4.993 0 0 0 13 5a5 5 0 0 0-5-5z"/>
+  </svg>
+  <span class="ms-2 d-none d-md-inline">AI Fix</span>
+  </button>
+
+<div id="aiFixDrawer" aria-hidden="true">
+  <div id="aiFixDrawerHeader">
+    <div class="fw-semibold">AI Fix Assistant</div>
+    <div>
+      <button id="aiFixOpenFull" class="btn btn-sm btn-outline-secondary me-2">Open Full</button>
+      <button id="aiFixClose" class="btn btn-sm btn-outline-light">Close</button>
+    </div>
+  </div>
+  <div style="flex:1 1 auto; min-height:0;">
+    <iframe id="aiFixFrame" src="" loading="lazy"></iframe>
+  </div>
+  <div class="small text-muted px-3 py-2">Tip: Describe the vuln and file; click "Fix with AI" to apply safe, backed-up changes.</div>
+  </div>
+
+<script>
+  (function(){
+    const btn = document.getElementById('aiFixFloatBtn');
+    const drawer = document.getElementById('aiFixDrawer');
+    const closeBtn = document.getElementById('aiFixClose');
+    const openFullBtn = document.getElementById('aiFixOpenFull');
+    const frame = document.getElementById('aiFixFrame');
+    function open() {
+      if (!frame.src) frame.src = '/ai_fix';
+      drawer.classList.add('show');
+      drawer.setAttribute('aria-hidden','false');
+    }
+    function close() {
+      drawer.classList.remove('show');
+      drawer.setAttribute('aria-hidden','true');
+    }
+    if (btn) btn.addEventListener('click', open);
+    if (closeBtn) closeBtn.addEventListener('click', close);
+    if (openFullBtn) openFullBtn.addEventListener('click', function(){ window.location.href = '/ai_fix'; });
+  })();
+</script>

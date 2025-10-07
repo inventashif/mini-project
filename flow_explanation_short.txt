@@ -1,0 +1,31 @@
+Flow Explanation (Short)
+
+1) Group/Company Setup
+- Register the target organization or project group for monitoring.
+
+2) Technology Input
+- Provide OEM/product name and running version (e.g., Apache 2.4.57).
+
+3) (Optional) Deep Scan
+- Enter a root domain to enable asset-centric analysis.
+- Enumerate subdomains and detect exposed technologies/versions per host.
+
+4) Intelligence Gathering
+- Scrape/dork public sources (NVD, vendor advisories, security blogs) for the listed technologies/versions.
+
+5) Decision: Security Update Found?
+- If none: wait until the next scheduled cycle.
+- If found: proceed to verification.
+
+6) AI Verification
+- Assess whether the discovered advisories affect the recorded versions (and specific subdomains when deep scan is used).
+
+7) Report Generation
+- Produce an AI-based PDF with description, severity, affected versions, patch links, and remediation steps.
+
+8) Notifications & Delivery
+- Create a dashboard notification with links.
+- Send the PDF report to the configured email recipient(s).
+
+9) Scheduled Repetition
+- Repeat the monitoring cycle automatically on the configured schedule (e.g., daily/weekly).

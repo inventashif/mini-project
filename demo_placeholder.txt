@@ -1,0 +1,3 @@
+This is a placeholder for the application screenshot.
+Please replace this file with an actual screenshot of your application.
+The screenshot should be named 'demo_placeholder.png' and placed in the same directory.

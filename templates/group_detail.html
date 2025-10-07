@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Group Detail</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet" />
+</head>
+<body>
+{% include '_navbar.html' %}
+<div class="container py-4">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <h1 class="h4">Group #{{ group_id }}</h1>
+    <div>
+      <a class="btn btn-outline-secondary btn-sm" href="/groups">All Groups</a>
+      <a class="btn btn-link btn-sm" href="/">Home</a>
+    </div>
+  </div>
+
+  {% if job_id %}
+  <div class="alert alert-info" id="jobBox">
+    <div class="d-flex justify-content-between align-items-center">
+      <strong>Discovery job running...</strong>
+      <span class="text-muted"><code>{{ job_id }}</code></span>
+    </div>
+    <pre class="mt-2" id="jobLogs" style="white-space: pre-wrap;">Starting...</pre>
+  </div>
+  <script>
+    (function(){
+      const logsEl = document.getElementById('jobLogs');
+      const boxEl = document.getElementById('jobBox');
+      const poll = () => {
+        fetch(`/group/{{ group_id }}/job_status?job={{ job_id }}`)
+          .then(r => r.json())
+          .then(j => {
+            if (j.logs) {
+              logsEl.textContent = j.logs.join('\n');
+            }
+            if (j.done) {
+              boxEl.classList.remove('alert-info');
+              boxEl.classList.add(j.errors && j.errors.length ? 'alert-danger' : 'alert-success');
+              if (!j.errors || j.errors.length === 0) {
+                logsEl.textContent += '\n\nCompleted. Reloading in 3s...';
+                setTimeout(() => window.location.reload(), 3000);
+              }
+              return;
+            }
+            setTimeout(poll, 1500);
+          })
+          .catch(() => setTimeout(poll, 2000));
+      };
+      setTimeout(poll, 1000);
+    })();
+  </script>
+  {% endif %}
+
+  <div class="card mb-4">
+    <div class="card-header">Add Domain</div>
+    <div class="card-body">
+      <form method="post" class="row g-2">
+        <input type="hidden" name="action" value="add_domain" />
+        <div class="col-md-6">
+          <input class="form-control" name="domain" placeholder="example.com" required />
+        </div>
+        <div class="col-auto">
+          <button class="btn btn-primary" type="submit">Add</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  {% for d in domains %}
+  <div class="card mb-4">
+    <div class="card-header d-flex justify-content-between align-items-center">
+      <strong>{{ d['domain'] }}</strong>
+      <div class="d-flex gap-2">
+        <form method="post" class="m-0">
+          <input type="hidden" name="action" value="discover_subdomains" />
+          <input type="hidden" name="domain_id" value="{{ d['id'] }}" />
+          <button class="btn btn-sm btn-outline-primary" type="submit">Discover Subdomains</button>
+        </form>
+        <form method="post" class="m-0">
+          <input type="hidden" name="action" value="auto_discover" />
+          <input type="hidden" name="domain_id" value="{{ d['id'] }}" />
+          <button class="btn btn-sm btn-primary" type="submit">Auto Discover (httpx/nmap)</button>
+        </form>
+      </div>
+    </div>
+    <div class="card-body">
+      {% if d['subdomains_paged'] %}
+      <div class="table-responsive">
+        <table class="table table-sm table-bordered align-middle">
+          <thead class="table-light">
+            <tr>
+              <th>Subdomain</th>
+              <th>Technologies</th>
+              <th>Manual Add Tech</th>
+            </tr>
+          </thead>
+          <tbody>
+          {% for s in d['subdomains_paged'] %}
+            <tr>
+              <td style="min-width:220px">{{ s['subdomain'] }}</td>
+              <td style="min-width:320px">
+                {% if s['tech'] %}
+                  <ul class="mb-0">
+                    {% for t in s['tech'] %}
+                      <li>{{ t['technology'] }} {{ t['version'] or '' }} <small class="text-muted">({{ t['detection_source'] }})</small></li>
+                    {% endfor %}
+                  </ul>
+                {% else %}
+                  <span class="text-muted">None</span>
+                {% endif %}
+              </td>
+              <td>
+                <form method="post" class="row g-2">
+                  <input type="hidden" name="action" value="add_tech" />
+                  <input type="hidden" name="subdomain_id" value="{{ s['id'] }}" />
+                  <div class="col-md-4">
+                    <input class="form-control form-control-sm" name="tech" placeholder="e.g., WordPress" required />
+                  </div>
+                  <div class="col-md-4">
+                    <input class="form-control form-control-sm" name="version" placeholder="e.g., 6.5.3" />
+                  </div>
+                  <div class="col-md-4">
+                    <button class="btn btn-sm btn-primary" type="submit">Add</button>
+                  </div>
+                </form>
+              </td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <nav>
+        <ul class="pagination pagination-sm">
+          {% set page = d['page'] %}
+          {% set total_pages = d['total_pages'] %}
+          {% set param = 'page_' ~ d['id'] %}
+          <li class="page-item {{ 'disabled' if page <= 1 else '' }}">
+            <a class="page-link" href="?{{ param }}={{ page - 1 }}">Prev</a>
+          </li>
+          {% for p in range(1, total_pages + 1) %}
+          <li class="page-item {{ 'active' if p == page else '' }}">
+            <a class="page-link" href="?{{ param }}={{ p }}">{{ p }}</a>
+          </li>
+          {% endfor %}
+          <li class="page-item {{ 'disabled' if page >= total_pages else '' }}">
+            <a class="page-link" href="?{{ param }}={{ page + 1 }}">Next</a>
+          </li>
+        </ul>
+      </nav>
+      {% else %}
+        <span class="text-muted">No subdomains yet. Click Discover Subdomains.</span>
+      {% endif %}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+</body>
+</html>

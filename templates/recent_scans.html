@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Recent Scans</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+  <style>
+    /* Polished visuals using Bootstrap variables (honors light/dark theme) */
+    .page-title { display:flex; align-items:center; gap:.5rem; }
+    .page-title .icon { font-size: 1.25rem; opacity:.85; }
+    .card { border-color: var(--bs-border-color); }
+    .table thead th { position: sticky; top: 0; background: var(--bs-body-bg); z-index: 1; }
+    .badge-soft { background-color: rgba(13,110,253,.12); color: var(--bs-primary); border: 1px solid rgba(13,110,253,.24); }
+    .subtle { color: var(--bs-secondary-color); }
+  </style>
+</head>
+<body>
+  {% include '_navbar.html' %}
+
+  <div class="container py-4">
+    <div class="d-flex align-items-center justify-content-between mb-3">
+      <h2 class="mb-0 page-title"><i class="bi bi-shield-check icon"></i> Recent Scans</h2>
+      <div>
+        <a href="/" class="btn btn-sm btn-primary"><i class="bi bi-plus-circle me-1"></i> New Quick Scan</a>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-body">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <div class="fw-semibold"><i class="bi bi-activity me-1"></i> Active & Completed Jobs</div>
+          <div class="small subtle">Auto-refreshes every 2s</div>
+        </div>
+        <div class="table-responsive">
+          <table class="table table-striped align-middle mb-0" id="jobsTable">
+            <thead>
+              <tr>
+                <th>Job</th>
+                <th>Software</th>
+                <th>Version</th>
+                <th>Status</th>
+                <th>Last Update</th>
+                <th>Details</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for j in jobs %}
+              <tr>
+                <td><code>{{ j['id'] }}</code></td>
+                <td>{{ j['software'] }}</td>
+                <td>{{ j['version'] }}</td>
+                <td>
+                  {% if j['done'] %}
+                    <span class="badge text-bg-success"><i class="bi bi-check-circle me-1"></i>Completed</span>
+                  {% else %}
+                    <span class="badge text-bg-warning"><i class="bi bi-hourglass-split me-1"></i>Running</span>
+                  {% endif %}
+                </td>
+                <td class="small subtle">{{ j['logs'][-1] if j['logs'] and j['logs']|length > 0 else '—' }}</td>
+                <td>
+                  <a class="btn btn-sm btn-outline-info" href="/scan_status?job={{ j['id'] }}" target="_blank"><i class="bi bi-braces me-1"></i>JSON</a>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="card mt-4">
+      <div class="card-body">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <div class="fw-semibold"><i class="bi bi-clock-history me-1"></i> Recent History (persisted)</div>
+          <div class="small subtle">Filter and paginate results</div>
+        </div>
+
+        <form class="row g-2 mb-3" method="get" action="/recent_scans">
+          <div class="col-12 col-md-3">
+            <input type="text" class="form-control" name="software" placeholder="Software" value="{{ q_software or '' }}">
+          </div>
+          <div class="col-12 col-md-3">
+            <input type="text" class="form-control" name="version" placeholder="Version" value="{{ q_version or '' }}">
+          </div>
+          <div class="col-6 col-md-2">
+            <input type="date" class="form-control" name="from" placeholder="From" value="{{ q_from or '' }}">
+          </div>
+          <div class="col-6 col-md-2">
+            <input type="date" class="form-control" name="to" placeholder="To" value="{{ q_to or '' }}">
+          </div>
+          <div class="col-6 col-md-1">
+            <select class="form-select" name="per_page">
+              <option value="10" {% if per_page==10 %}selected{% endif %}>10</option>
+              <option value="20" {% if per_page==20 %}selected{% endif %}>20</option>
+              <option value="50" {% if per_page==50 %}selected{% endif %}>50</option>
+            </select>
+          </div>
+          <div class="col-6 col-md-1 d-grid">
+            <button class="btn btn-primary" type="submit">Apply</button>
+          </div>
+        </form>
+
+        <div class="table-responsive">
+          <table class="table table-striped align-middle mb-0">
+            <thead>
+              <tr>
+                <th>Software</th>
+                <th>Version</th>
+                <th>Date</th>
+                <th>Findings</th>
+                <th>Affected</th>
+                <th>Report</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for g in history_groups %}
+              <tr>
+                <td>{{ g.software_name }}</td>
+                <td>{{ g.version }}</td>
+                <td>{{ g.scan_date }}</td>
+                <td><span class="badge badge-soft"><i class="bi bi-list-check me-1"></i>{{ g.total_count }}</span></td>
+                <td>
+                  <span class="badge {{ 'text-bg-danger' if g.affected_count>0 else 'text-bg-secondary' }}">
+                    <i class="bi {{ 'bi-exclamation-triangle' if g.affected_count>0 else 'bi-dash-circle' }} me-1"></i>{{ g.affected_count }}
+                  </span>
+                </td>
+                <td>
+                  {% if g.report_path %}
+                    <a class="btn btn-sm btn-outline-primary" href="/report/{{ g.report_path }}" target="_blank"><i class="bi bi-file-earmark-pdf me-1"></i>Open</a>
+                  {% else %}
+                    <span class="text-muted small">N/A</span>
+                  {% endif %}
+                </td>
+              </tr>
+              {% endfor %}
+              {% if not history_groups %}
+              <tr><td colspan="6" class="text-center text-muted small py-4"><i class="bi bi-inboxes me-1"></i>No persisted history found yet.</td></tr>
+              {% endif %}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="d-flex justify-content-between align-items-center mt-3">
+          <div class="small subtle">Total: {{ total_filtered or 0 }} result(s)</div>
+          <nav>
+            <ul class="pagination pagination-sm mb-0">
+              {% set q = 'software=' ~ (q_software or '') ~ '&version=' ~ (q_version or '') ~ '&from=' ~ (q_from or '') ~ '&to=' ~ (q_to or '') ~ '&per_page=' ~ per_page %}
+              <li class="page-item {% if page<=1 %}disabled{% endif %}"><a class="page-link" href="/recent_scans?{{ q }}&page={{ page-1 }}"><i class="bi bi-chevron-left"></i></a></li>
+              {% for p in range(1, (total_pages or 1)+1) %}
+                <li class="page-item {% if p==page %}active{% endif %}"><a class="page-link" href="/recent_scans?{{ q }}&page={{ p }}">{{ p }}</a></li>
+              {% endfor %}
+              <li class="page-item {% if page>=total_pages %}disabled{% endif %}"><a class="page-link" href="/recent_scans?{{ q }}&page={{ page+1 }}"><i class="bi bi-chevron-right"></i></a></li>
+            </ul>
+          </nav>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    async function refreshJobs() {
+      try {
+        const r = await fetch('/jobs_json');
+        const j = await r.json();
+        const tb = document.querySelector('#jobsTable tbody');
+        tb.innerHTML = '';
+        (j.jobs || []).forEach(job => {
+          const tr = document.createElement('tr');
+          tr.innerHTML = `
+            <td><code>${job.id}</code></td>
+            <td>${job.software || ''}</td>
+            <td>${job.version || ''}</td>
+            <td>${job.done ? '<span class="badge text-bg-success">Completed</span>' : '<span class="badge text-bg-warning">Running</span>'}</td>
+            <td class="small">${job.last_log || ''}</td>
+            <td><a class="btn btn-sm btn-outline-info" href="/scan_status?job=${encodeURIComponent(job.id)}" target="_blank">JSON</a></td>
+          `;
+          tb.appendChild(tr);
+        });
+      } catch (_) {}
+    }
+    setInterval(refreshJobs, 2000);
+    refreshJobs();
+  </script>
+</body>
+</html>
