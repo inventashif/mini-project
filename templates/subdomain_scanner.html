@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Subdomain Technology Scanner</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 10px;
+            box-shadow: 0 10px 50px rgba(0,0,0,0.2);
+            padding: 30px;
+        }
+        
+        h1 {
+            color: #333;
+            margin-bottom: 10px;
+            text-align: center;
+        }
+        
+        .subtitle {
+            text-align: center;
+            color: #666;
+            margin-bottom: 30px;
+        }
+        
+        .form-section {
+            background: #f8f9fa;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 30px;
+        }
+        
+        .form-group {
+            margin-bottom: 15px;
+        }
+        
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: 600;
+            color: #333;
+        }
+        
+        input[type="text"] {
+            width: 100%;
+            padding: 12px;
+            border: 2px solid #ddd;
+            border-radius: 6px;
+            font-size: 16px;
+            transition: border-color 0.3s;
+        }
+        
+        input[type="text"]:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+        
+        .btn {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 12px 30px;
+            border: none;
+            border-radius: 6px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: transform 0.2s;
+            margin-right: 10px;
+        }
+        
+        .btn:hover {
+            transform: translateY(-2px);
+        }
+        
+        .btn:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+        
+        .btn-secondary {
+            background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+        }
+        
+        .status-message {
+            padding: 15px;
+            border-radius: 6px;
+            margin-bottom: 20px;
+            display: none;
+        }
+        
+        .status-message.success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        
+        .status-message.error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        
+        .status-message.info {
+            background: #d1ecf1;
+            color: #0c5460;
+            border: 1px solid #bee5eb;
+        }
+        
+        .results-section {
+            margin-top: 30px;
+        }
+        
+        .subdomain-card {
+            background: #f8f9fa;
+            border: 1px solid #dee2e6;
+            border-radius: 8px;
+            padding: 15px;
+            margin-bottom: 15px;
+        }
+        
+        .subdomain-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+        }
+        
+        .subdomain-name {
+            font-weight: 600;
+            color: #333;
+            font-size: 16px;
+        }
+        
+        .status-badge {
+            padding: 4px 12px;
+            border-radius: 12px;
+            font-size: 12px;
+            font-weight: 600;
+        }
+        
+        .status-badge.success {
+            background: #28a745;
+            color: white;
+        }
+        
+        .status-badge.pending {
+            background: #ffc107;
+            color: #333;
+        }
+        
+        .status-badge.error {
+            background: #dc3545;
+            color: white;
+        }
+        
+        .tech-list {
+            margin-top: 10px;
+        }
+        
+        .tech-item {
+            background: white;
+            border-left: 3px solid #667eea;
+            padding: 8px 12px;
+            margin-bottom: 8px;
+            border-radius: 4px;
+        }
+        
+        .tech-name {
+            font-weight: 600;
+            color: #667eea;
+        }
+        
+        .tech-version {
+            color: #666;
+            font-size: 14px;
+        }
+        
+        .pagination {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 10px;
+            margin-top: 20px;
+        }
+        
+        .page-btn {
+            padding: 8px 16px;
+            border: 1px solid #667eea;
+            background: white;
+            color: #667eea;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: 600;
+        }
+        
+        .page-btn:hover {
+            background: #667eea;
+            color: white;
+        }
+        
+        .page-btn.active {
+            background: #667eea;
+            color: white;
+        }
+        
+        .page-btn:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+        }
+        
+        .loading {
+            text-align: center;
+            padding: 20px;
+            color: #667eea;
+            font-size: 18px;
+        }
+        
+        .nav-links {
+            text-align: center;
+            margin-bottom: 20px;
+        }
+        
+        .nav-link {
+            color: #667eea;
+            text-decoration: none;
+            margin: 0 15px;
+            font-weight: 600;
+        }
+        
+        .nav-link:hover {
+            text-decoration: underline;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Subdomain Technology Scanner</h1>
+        <p class="subtitle">Enumerate subdomains and detect technologies with pagination</p>
+        
+        <div class="nav-links">
+            <a href="/" class="nav-link">🏠 Home</a>
+            <a href="/history" class="nav-link">📊 Scan History</a>
+        </div>
+        
+        <div class="form-section">
+            <div class="form-group">
+                <label for="domain">Target Domain:</label>
+                <input type="text" id="domain" placeholder="example.com" />
+            </div>
+            
+            <button class="btn" onclick="enumerateSubdomains()">
+                🔎 Enumerate Subdomains
+            </button>
+            
+            <button class="btn btn-secondary" onclick="detectTechnologies()" id="detectBtn" disabled>
+                🛠️ Detect Technologies (Current Page)
+            </button>
+        </div>
+        
+        <div id="statusMessage" class="status-message"></div>
+        
+        <div id="results" class="results-section"></div>
+        
+        <div id="pagination" class="pagination"></div>
+    </div>
+    
+    <script>
+        let currentDomain = '';
+        let currentPage = 1;
+        let totalPages = 1;
+        
+        function showMessage(message, type) {
+            const msg = document.getElementById('statusMessage');
+            msg.textContent = message;
+            msg.className = `status-message ${type}`;
+            msg.style.display = 'block';
+            setTimeout(() => msg.style.display = 'none', 5000);
+        }
+        
+        async function enumerateSubdomains() {
+            const domain = document.getElementById('domain').value.trim();
+            if (!domain) {
+                showMessage('Please enter a domain', 'error');
+                return;
+            }
+            
+            currentDomain = domain;
+            showMessage('Enumerating subdomains... This may take a minute.', 'info');
+            
+            try {
+                const formData = new FormData();
+                formData.append('domain', domain);
+                
+                const response = await fetch('/enumerate', {
+                    method: 'POST',
+                    body: formData
+                });
+                
+                const data = await response.json();
+                
+                if (data.status === 'success' || data.status === 'already_enumerated') {
+                    showMessage(data.message, 'success');
+                    currentPage = 1;
+                    await loadSubdomains();
+                    document.getElementById('detectBtn').disabled = false;
+                } else {
+                    showMessage(data.error || 'Enumeration failed', 'error');
+                }
+            } catch (error) {
+                showMessage('Error: ' + error.message, 'error');
+            }
+        }
+        
+        async function loadSubdomains() {
+            if (!currentDomain) return;
+            
+            document.getElementById('results').innerHTML = '<div class="loading">Loading subdomains...</div>';
+            
+            try {
+                const response = await fetch(`/subdomains/${currentDomain}?page=${currentPage}&per_page=10`);
+                const data = await response.json();
+                
+                totalPages = data.total_pages;
+                displaySubdomains(data.subdomains);
+                updatePagination();
+            } catch (error) {
+                showMessage('Error loading subdomains: ' + error.message, 'error');
+            }
+        }
+        
+        function displaySubdomains(subdomains) {
+            const resultsDiv = document.getElementById('results');
+            
+            if (subdomains.length === 0) {
+                resultsDiv.innerHTML = '<p class="loading">No subdomains found</p>';
+                return;
+            }
+            
+            let html = '<h2>Subdomains (Page ' + currentPage + ' of ' + totalPages + ')</h2>';
+            
+            subdomains.forEach(sub => {
+                let statusClass = 'pending';
+                let statusText = sub.last_scanned ? 'Scanned' : 'Pending';
+                
+                if (sub.status === 'scanned') statusClass = 'success';
+                else if (sub.status === 'error') statusClass = 'error';
+                
+                html += `
+                    <div class="subdomain-card">
+                        <div class="subdomain-header">
+                            <span class="subdomain-name">🌐 ${sub.subdomain}</span>
+                            <span class="status-badge ${statusClass}">${statusText}</span>
+                        </div>
+                        <div id="tech-${sub.id}" class="tech-list">
+                            ${sub.tech_count > 0 ? `<small>Click "Load Technologies" to view ${sub.tech_count} detected technologies</small>` : '<small>No technologies detected yet</small>'}
+                        </div>
+                        ${sub.tech_count > 0 ? `<button class="btn" style="margin-top: 10px; padding: 8px 16px; font-size: 14px;" onclick="loadTechnologies(${sub.id})">Load Technologies</button>` : ''}
+                    </div>
+                `;
+            });
+            
+            resultsDiv.innerHTML = html;
+        }
+        
+        async function loadTechnologies(subdomainId) {
+            try {
+                const response = await fetch(`/subdomain/${subdomainId}/technologies`);
+                const data = await response.json();
+                
+                const techDiv = document.getElementById(`tech-${subdomainId}`);
+                
+                if (data.technologies.length === 0) {
+                    techDiv.innerHTML = '<small>No technologies detected</small>';
+                    return;
+                }
+                
+                let html = '<h4 style="margin-bottom: 10px;">Detected Technologies:</h4>';
+                data.technologies.forEach(tech => {
+                    html += `
+                        <div class="tech-item">
+                            <span class="tech-name">${tech.tech_name}</span>
+                            <span class="tech-version">v${tech.tech_version}</span>
+                            <small style="color: #999; margin-left: 10px;">(${tech.confidence} confidence)</small>
+                        </div>
+                    `;
+                });
+                
+                techDiv.innerHTML = html;
+            } catch (error) {
+                showMessage('Error loading technologies: ' + error.message, 'error');
+            }
+        }
+        
+        async function detectTechnologies() {
+            if (!currentDomain) {
+                showMessage('Please enumerate subdomains first', 'error');
+                return;
+            }
+            
+            showMessage('Detecting technologies for current page...', 'info');
+            
+            try {
+                const response = await fetch('/detect_tech', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({
+                        domain: currentDomain,
+                        page: currentPage,
+                        per_page: 10
+                    })
+                });
+                
+                const data = await response.json();
+                
+                if (data.status === 'success') {
+                    showMessage(data.message, 'success');
+                    await loadSubdomains();
+                } else {
+                    showMessage(data.error || 'Detection failed', 'error');
+                }
+            } catch (error) {
+                showMessage('Error: ' + error.message, 'error');
+            }
+        }
+        
+        function updatePagination() {
+            const paginationDiv = document.getElementById('pagination');
+            
+            if (totalPages <= 1) {
+                paginationDiv.innerHTML = '';
+                return;
+            }
+            
+            let html = `
+                <button class="page-btn" onclick="changePage(${currentPage - 1})" ${currentPage === 1 ? 'disabled' : ''}>
+                    ← Previous
+                </button>
+                <span>Page ${currentPage} of ${totalPages}</span>
+                <button class="page-btn" onclick="changePage(${currentPage + 1})" ${currentPage === totalPages ? 'disabled' : ''}>
+                    Next →
+                </button>
+            `;
+            
+            paginationDiv.innerHTML = html;
+        }
+        
+        function changePage(newPage) {
+            if (newPage < 1 || newPage > totalPages) return;
+            currentPage = newPage;
+            loadSubdomains();
+        }
+    </script>
+</body>
+</html>

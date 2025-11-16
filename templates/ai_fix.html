@@ -155,6 +155,51 @@
         <div class="card">
           <div class="card-body">
             <div class="d-flex align-items-center justify-content-between mb-2">
+              <h5 class="card-title mb-0">AI Image Lab</h5>
+              <small class="text-muted">Upload an image and create an AI-like variation</small>
+            </div>
+            <div class="row g-3 align-items-start">
+              <div class="col-md-5">
+                <label class="form-label">Choose image (PNG, JPG, JPEG, WEBP, BMP)</label>
+                <input id="imageFile" type="file" class="form-control" accept="image/*" />
+                <label class="form-label mt-3">Prompt (optional)</label>
+                <input id="imgPrompt" type="text" class="form-control" placeholder="e.g., turn this into a watercolor painting" />
+                <div class="row g-2 mt-2">
+                  <div class="col-6">
+                    <label class="form-label">Guidance Scale (optional)</label>
+                    <input id="imgGuidance" type="number" min="0" max="20" step="0.1" class="form-control" placeholder="e.g., 7.5" />
+                  </div>
+                </div>
+                <div class="d-flex gap-2 mt-2">
+                  <button id="uploadImgBtn" class="btn btn-sm btn-primary">Upload</button>
+                  <button id="genVarBtn" class="btn btn-sm btn-outline-secondary" disabled>Generate AI Variation</button>
+                </div>
+                <div id="imgAlert" class="alert alert-info mt-3 d-none"></div>
+              </div>
+              <div class="col-md-7">
+                <div class="row g-3">
+                  <div class="col-md-6">
+                    <div class="small text-muted mb-1">Original</div>
+                    <div class="border rounded p-2 text-center" style="min-height: 160px; background: var(--bs-body-bg);">
+                      <img id="origPreview" alt="Original" style="max-width:100%; max-height:280px; display:none;" />
+                    </div>
+                  </div>
+                  <div class="col-md-6">
+                    <div class="small text-muted mb-1">AI Variation</div>
+                    <div class="border rounded p-2 text-center" style="min-height: 160px; background: var(--bs-body-bg);">
+                      <img id="aiPreview" alt="AI Variation" style="max-width:100%; max-height:280px; display:none;" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="col-12">
+        <div class="card">
+          <div class="card-body">
+            <div class="d-flex align-items-center justify-content-between mb-2">
               <h5 class="card-title mb-0">Chat with AI</h5>
               <div class="d-flex gap-2">
                 <button id="toggleChatBtn" class="btn btn-sm btn-outline-secondary">Minimize</button>
@@ -673,6 +718,81 @@
         openChatSidebarBtn.classList.add('pulse');
       }
     } catch {}
+
+    // ===== Image Lab handlers =====
+    const imageFile = document.getElementById('imageFile');
+    const uploadImgBtn = document.getElementById('uploadImgBtn');
+    const genVarBtn = document.getElementById('genVarBtn');
+    const origPreview = document.getElementById('origPreview');
+    const aiPreview = document.getElementById('aiPreview');
+    const imgAlert = document.getElementById('imgAlert');
+    const imgPrompt = document.getElementById('imgPrompt');
+    const imgGuidance = document.getElementById('imgGuidance');
+    let _uploadedImage = null; // { filename, url }
+
+    function showImgAlert(msg, cls='alert-info'){
+      imgAlert.className = 'alert ' + cls;
+      imgAlert.textContent = msg;
+      imgAlert.classList.remove('d-none');
+    }
+    function hideImgAlert(){ imgAlert.classList.add('d-none'); }
+
+    uploadImgBtn.addEventListener('click', async () => {
+      hideImgAlert();
+      aiPreview.style.display = 'none';
+      aiPreview.src = '';
+      const f = imageFile.files && imageFile.files[0];
+      if (!f) { showImgAlert('Please choose an image first.', 'alert-warning'); return; }
+      const fd = new FormData();
+      fd.append('image', f);
+      uploadImgBtn.disabled = true; uploadImgBtn.textContent = 'Uploading...';
+      try {
+        const r = await fetch('/upload_image', { method: 'POST', body: fd });
+        const j = await r.json().catch(()=>({}));
+        if (!r.ok || j.error){
+          showImgAlert('Upload failed: ' + (j.error || r.status), 'alert-danger');
+          return;
+        }
+        _uploadedImage = { filename: j.filename, url: j.url };
+        origPreview.src = j.url;
+        origPreview.style.display = 'block';
+        genVarBtn.disabled = false;
+        showImgAlert('Image uploaded. You can now generate an AI variation.', 'alert-info');
+      } catch(e){
+        showImgAlert('Upload failed: ' + e, 'alert-danger');
+      } finally {
+        uploadImgBtn.disabled = false; uploadImgBtn.textContent = 'Upload';
+      }
+    });
+
+    genVarBtn.addEventListener('click', async () => {
+      hideImgAlert();
+      if (!_uploadedImage){ showImgAlert('Please upload an image first.', 'alert-warning'); return; }
+      genVarBtn.disabled = true; genVarBtn.textContent = 'Generating...';
+      try {
+        const r = await fetch('/ai_image_variation', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ 
+            filename: _uploadedImage.filename, 
+            prompt: (imgPrompt.value||'').trim(),
+            guidance_scale: (imgGuidance.value ? parseFloat(imgGuidance.value) : undefined)
+          })
+        });
+        const j = await r.json().catch(()=>({}));
+        if (!r.ok || j.error){
+          showImgAlert('Generation failed: ' + (j.error || r.status), 'alert-danger');
+          return;
+        }
+        aiPreview.src = j.url;
+        aiPreview.style.display = 'block';
+        showImgAlert('AI variation generated.', 'alert-success');
+      } catch(e){
+        showImgAlert('Generation failed: ' + e, 'alert-danger');
+      } finally {
+        genVarBtn.disabled = false; genVarBtn.textContent = 'Generate AI Variation';
+      }
+    });
   </script>
 </body>
 </html>

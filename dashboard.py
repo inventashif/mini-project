@@ -2,7 +2,7 @@
 """
 Flask web dashboard and REST API.
 """
-from flask import Flask, render_template, request, send_file, jsonify, redirect, url_for, flash, session
+from flask import Flask, render_template, request, send_file, jsonify, redirect, url_for, flash, session, send_from_directory
 import threading
 import subprocess
 import json
@@ -19,6 +19,8 @@ import base64
 from werkzeug.security import generate_password_hash, check_password_hash
 from functools import wraps
 from typing import Optional, List
+from werkzeug.utils import secure_filename
+from PIL import Image, ImageFilter, ImageOps
 
 app = Flask(__name__)
 app.secret_key = os.getenv('FLASK_SECRET', 'dev-secret')
@@ -390,6 +392,128 @@ def dashboard():
 def history():
     groups = database.get_grouped_history()
     return render_template('history.html', groups=groups)
+
+@app.route('/subdomain_scanner')
+def subdomain_scanner():
+    """Subdomain enumeration and technology detection interface"""
+    return render_template('subdomain_scanner.html')
+
+# ========== Image Uploads & AI Variations ==========
+# Configure uploads directory
+UPLOAD_FOLDER = os.path.abspath(os.getenv('UPLOAD_FOLDER', 'uploads'))
+os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+app.config['UPLOAD_FOLDER'] = UPLOAD_FOLDER
+app.config['MAX_CONTENT_LENGTH'] = int(os.getenv('MAX_UPLOAD_MB', '10')) * 1024 * 1024
+
+ALLOWED_IMAGE_EXTS = {'.png', '.jpg', '.jpeg', '.webp', '.bmp'}
+
+def _allowed_image(filename: str) -> bool:
+    fn = (filename or '').lower()
+    return any(fn.endswith(ext) for ext in ALLOWED_IMAGE_EXTS)
+
+@app.route('/uploads/<path:filename>')
+def serve_upload(filename: str):
+    # Only serve from configured upload folder
+    try:
+        return send_from_directory(app.config['UPLOAD_FOLDER'], filename)
+    except Exception as e:
+        return jsonify({'error': str(e)}), 404
+
+@app.route('/upload_image', methods=['POST'])
+def upload_image():
+    try:
+        if 'image' not in request.files:
+            return jsonify({'error': 'No image file part'}), 400
+        f = request.files['image']
+        if not f or not f.filename:
+            return jsonify({'error': 'No selected file'}), 400
+        if not _allowed_image(f.filename):
+            return jsonify({'error': 'Unsupported file type'}), 400
+        base = os.path.splitext(secure_filename(f.filename))[0]
+        ext = os.path.splitext(f.filename)[1].lower()
+        fname = f"{base}_{int(time.time()*1000)}{ext}"
+        dest = os.path.join(app.config['UPLOAD_FOLDER'], fname)
+        f.save(dest)
+        url = url_for('serve_upload', filename=fname)
+        return jsonify({'filename': fname, 'url': url})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/ai_image_variation', methods=['POST'])
+def ai_image_variation():
+    """Create an AI-powered variation of an uploaded image.
+    Primary: Hugging Face Inference API (image-to-image) with instruct-pix2pix.
+    Fallback: Local Pillow stylization if API is not configured or fails.
+    """
+    try:
+        data = request.get_json(silent=True) or {}
+        filename = (data.get('filename') or '').strip()
+        prompt = (data.get('prompt') or 'Create a high-quality artistic variation of this image').strip()
+        if not filename:
+            return jsonify({'error': 'filename is required'}), 400
+        src_path = os.path.join(app.config['UPLOAD_FOLDER'], filename)
+        if not os.path.exists(src_path):
+            return jsonify({'error': 'source image not found'}), 404
+
+        # Try Hugging Face Inference API first
+        HF_API_KEY = os.getenv('HUGGINGFACE_API_KEY') or os.getenv('HF_API_KEY') or ''
+        HF_MODEL = os.getenv('HF_IMG2IMG_MODEL', 'timbrooks/instruct-pix2pix')
+        if HF_API_KEY:
+            try:
+                # Read and base64-encode source image
+                with open(src_path, 'rb') as f:
+                    b64_img = base64.b64encode(f.read()).decode('utf-8')
+                url_api = f"https://api-inference.huggingface.co/models/{HF_MODEL}"
+                headers = {
+                    'Authorization': f'Bearer {HF_API_KEY}',
+                    'Content-Type': 'application/json'
+                }
+                payload = {
+                    'inputs': prompt,
+                    'image': b64_img
+                }
+                # Some models support extra params; include lightly
+                params = {}
+                if data.get('guidance_scale') is not None:
+                    params['guidance_scale'] = float(data.get('guidance_scale'))
+                if params:
+                    payload['parameters'] = params
+
+                resp = requests.post(url_api, headers=headers, json=payload, timeout=120)
+                ctype = resp.headers.get('content-type','')
+                if resp.status_code == 200 and ctype.startswith('image/'):
+                    out_name = f"ai_{int(time.time()*1000)}.png"
+                    out_path = os.path.join(app.config['UPLOAD_FOLDER'], out_name)
+                    with open(out_path, 'wb') as f:
+                        f.write(resp.content)
+                    url = url_for('serve_upload', filename=out_name)
+                    return jsonify({'filename': out_name, 'url': url, 'provider': 'huggingface', 'model': HF_MODEL})
+                else:
+                    # Try to parse JSON error
+                    try:
+                        errj = resp.json()
+                        err_msg = errj.get('error') or errj
+                    except Exception:
+                        err_msg = resp.text
+                    # Fall through to local fallback
+                    print(f"[HF] API returned non-image ({resp.status_code}): {err_msg}")
+            except Exception as api_e:
+                print(f"[HF] API call failed: {api_e}")
+
+        # Local fallback with Pillow stylization
+        with Image.open(src_path) as img:
+            img = img.convert('RGB')
+            stylized = ImageOps.autocontrast(img)
+            stylized = stylized.filter(ImageFilter.EDGE_ENHANCE_MORE)
+            stylized = ImageOps.colorize(ImageOps.grayscale(stylized), black="#0b0f14", white="#9ad0ff")
+            stylized = Image.blend(img, stylized, alpha=0.35)
+            out_name = f"ai_{int(time.time()*1000)}.jpg"
+            out_path = os.path.join(app.config['UPLOAD_FOLDER'], out_name)
+            stylized.save(out_path, format='JPEG', quality=92)
+        url = url_for('serve_upload', filename=out_name)
+        return jsonify({'filename': out_name, 'url': url, 'provider': 'local'})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
 
 # ========== Groups & Inventory ==========
 @app.route('/groups', methods=['GET', 'POST'])
@@ -785,6 +909,7 @@ def _run_tech_detection_only_job(job_id: str, group_id: int, domain_id: int):
 
         # Save technologies
         saved = 0
+        tech_records = []  # Store tech records for vulnerability scanning
         for result in results:
             host = urlparse(result.get('url', '')).hostname or ''
             if not host:
@@ -797,14 +922,48 @@ def _run_tech_detection_only_job(job_id: str, group_id: int, domain_id: int):
                 version = str(tech.get('version') or '')
                 source = tech.get('source') or 'unknown'
                 if name:
-                    database.add_subdomain_tech(
-                        sd['id'], name, version, source=source
-                    )
-                    saved += 1
-                    if saved % 25 == 0:
-                        _append_log(job_id, f"  - Saved {saved} technologies so far...")
+                    try:
+                        tech_id = database.add_subdomain_tech(
+                            sd['id'], name, version, source=source
+                        )
+                        if tech_id:
+                            tech_records.append({
+                                'id': tech_id,
+                                'name': name,
+                                'version': version,
+                                'subdomain': sd['subdomain']
+                            })
+                        saved += 1
+                        if saved % 25 == 0:
+                            _append_log(job_id, f"  - Saved {saved} technologies so far...")
+                    except Exception as e:
+                        _append_log(job_id, f"  ✗ Failed to save {name} {version}: {str(e)}")
 
         _append_log(job_id, f"✓ Saved {saved} technology entries")
+        
+        # Step 2: Run vulnerability scans for detected technologies
+        if tech_records:
+            _append_log(job_id, f"[2/2] Scanning {len(tech_records)} technologies for vulnerabilities...")
+            vuln_count = 0
+            for idx, tech in enumerate(tech_records, 1):
+                try:
+                    _append_log(job_id, f"  [{idx}/{len(tech_records)}] Scanning {tech['name']} {tech['version']} on {tech['subdomain']}...")
+                    result = _run_scan_workflow(
+                        tech['name'],
+                        tech['version'],
+                        recipient_email=None,
+                        subdomain_tech_id=tech['id']
+                    )
+                    affected = len(result.get('affected_results', []))
+                    if affected > 0:
+                        vuln_count += affected
+                        _append_log(job_id, f"    ! Found {affected} potential vulnerabilities")
+                except Exception as e:
+                    _append_log(job_id, f"    ✗ Scan failed: {str(e)}")
+            
+            _append_log(job_id, f"✓ Vulnerability scanning complete. Found {vuln_count} potential vulnerabilities")
+        else:
+            _append_log(job_id, "No technologies detected to scan for vulnerabilities")
     except Exception as e:
         _append_log(job_id, f"✗ Technology detection job failed: {e}")
         JOBS[job_id]["errors"].append(str(e))
@@ -1423,6 +1582,137 @@ def scan_details():
     # Use the first row for header/meta
     head = group[0]
     return render_template('scan_details.html', head=head, results=group)
+
+# ===== SUBDOMAIN ENUMERATION AND TECHNOLOGY DETECTION ROUTES =====
+
+@app.route('/enumerate', methods=['POST'])
+def enumerate_domain():
+    """Enumerate subdomains for a domain"""
+    try:
+        data = request.form
+        domain = data.get('domain')
+        
+        if not domain:
+            return jsonify({'error': 'Domain is required'}), 400
+        
+        # Check if already enumerated
+        if database.is_domain_enumerated(domain):
+            return jsonify({
+                'status': 'already_enumerated',
+                'message': 'Subdomains already enumerated for this domain. Showing existing results.',
+                'domain': domain
+            })
+        
+        # Enumerate subdomains
+        import subdomain_enum
+        print(f"[ENUMERATE] Starting enumeration for {domain}")
+        subdomains = subdomain_enum.enumerate_all_subdomains(domain)
+        
+        # Save to database
+        domain_id = database.save_domain(domain)
+        for subdomain in subdomains:
+            database.save_subdomain(domain_id, subdomain, status='pending')
+        
+        # Mark as enumerated
+        database.mark_domain_enumerated(domain)
+        
+        print(f"[ENUMERATE] Saved {len(subdomains)} subdomains for {domain}")
+        
+        return jsonify({
+            'status': 'success',
+            'message': f'Found and saved {len(subdomains)} subdomains',
+            'domain': domain,
+            'subdomain_count': len(subdomains)
+        })
+        
+    except Exception as e:
+        import traceback
+        print(f"[ENUMERATE] Error: {e}")
+        traceback.print_exc()
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/subdomains/<domain>')
+def get_subdomains(domain):
+    """Get paginated list of subdomains for a domain"""
+    try:
+        page = int(request.args.get('page', 1))
+        per_page = int(request.args.get('per_page', 10))
+        
+        result = database.get_subdomains_paginated(domain, page, per_page)
+        
+        return jsonify(result)
+        
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/detect_tech', methods=['POST'])
+def detect_technologies():
+    """Detect technologies for subdomains on the current page"""
+    try:
+        data = request.json or request.form
+        domain = data.get('domain')
+        page = int(data.get('page', 1))
+        per_page = int(data.get('per_page', 10))
+        
+        if not domain:
+            return jsonify({'error': 'Domain is required'}), 400
+        
+        # Get subdomains for this page
+        result = database.get_subdomains_paginated(domain, page, per_page)
+        subdomains = result['subdomains']
+        
+        # Detect technologies for each subdomain
+        import tech_detect
+        import datetime
+        
+        detected_results = []
+        for sub_info in subdomains:
+            subdomain = sub_info['subdomain']
+            subdomain_id = sub_info['id']
+            
+            print(f"[TECH] Detecting technologies for {subdomain}")
+            tech_result = tech_detect.detect_technologies(subdomain)
+            
+            # Save detected technologies
+            for tech in tech_result.get('technologies', []):
+                database.save_technology(
+                    subdomain_id,
+                    tech['name'],
+                    tech['version'],
+                    tech['confidence']
+                )
+            
+            # Update scan time
+            database.update_subdomain_scan_time(subdomain_id)
+            
+            detected_results.append({
+                'subdomain': subdomain,
+                'status': tech_result['status'],
+                'technologies': tech_result['technologies']
+            })
+        
+        return jsonify({
+            'status': 'success',
+            'message': f'Technology detection completed for page {page}',
+            'results': detected_results,
+            'page': page,
+            'total_pages': result['total_pages']
+        })
+        
+    except Exception as e:
+        import traceback
+        print(f"[TECH] Error: {e}")
+        traceback.print_exc()
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/subdomain/<int:subdomain_id>/technologies')
+def get_subdomain_technologies(subdomain_id):
+    """Get all technologies detected for a specific subdomain"""
+    try:
+        technologies = database.get_technologies_for_subdomain(subdomain_id)
+        return jsonify({'technologies': technologies})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
 
 if __name__ == '__main__':
     # Optional scheduler for continuous monitoring

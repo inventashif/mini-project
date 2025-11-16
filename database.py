@@ -46,6 +46,40 @@ def init_db(db_path: str = 'scan_history.db') -> None:
             subdomain_tech_id INTEGER,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )''')
+        
+        # Target domains table for subdomain enumeration (separate from group domains)
+        c.execute('''
+        CREATE TABLE IF NOT EXISTS target_domains (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            domain TEXT UNIQUE NOT NULL,
+            subdomains_enumerated INTEGER DEFAULT 0,
+            enumeration_date TIMESTAMP,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )''')
+        
+        # Enum subdomains table to store enumerated subdomains
+        c.execute('''
+        CREATE TABLE IF NOT EXISTS enum_subdomains (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            domain_id INTEGER NOT NULL,
+            subdomain TEXT UNIQUE NOT NULL,
+            status TEXT,
+            last_scanned TIMESTAMP,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (domain_id) REFERENCES target_domains(id) ON DELETE CASCADE
+        )''')
+        
+        # Enum technologies table to store detected technologies
+        c.execute('''
+        CREATE TABLE IF NOT EXISTS enum_technologies (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            subdomain_id INTEGER NOT NULL,
+            tech_name TEXT NOT NULL,
+            tech_version TEXT,
+            confidence TEXT,
+            detected_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (subdomain_id) REFERENCES enum_subdomains(id) ON DELETE CASCADE
+        )''')
 
         # Create users table if it does not exist (auth support)
         c.execute('''
@@ -191,6 +225,13 @@ def init_db(db_path: str = 'scan_history.db') -> None:
         _ensure_column('subdomain_tech', 'cpe', 'TEXT')
         _ensure_column('subdomain_tech', 'confidence', 'INTEGER')
         _ensure_column('subdomain_tech', 'metadata', 'TEXT')
+
+        # Technologies: ensure all expected columns exist
+        _ensure_column('technologies', 'category', 'TEXT')
+        _ensure_column('technologies', 'description', 'TEXT')
+        _ensure_column('technologies', 'website', 'TEXT')
+        _ensure_column('technologies', 'cpe', 'TEXT')
+        _ensure_column('technologies', 'created_at', "TIMESTAMP DEFAULT CURRENT_TIMESTAMP")
 
         # Scans: ensure all expected columns exist
         _ensure_column('scans', 'software_name', 'TEXT')
@@ -494,22 +535,26 @@ def ensure_technology(
     if existing:
         tech_id = existing[0]
         # Update existing technology with any new metadata
+        # First check which columns exist
+        c.execute("PRAGMA table_info(technologies)")
+        columns = [col[1] for col in c.fetchall()]
+        
         update_fields = []
         params = []
         
-        if category is not None:
+        if 'category' in columns and category is not None:
             update_fields.append("category = ?")
             params.append(category)
-        if description is not None:
+        if 'description' in columns and description is not None:
             update_fields.append("description = ?")
             params.append(description)
-        if confidence is not None:
+        if 'confidence' in columns and confidence is not None:
             update_fields.append("confidence = ?")
             params.append(confidence)
-        if website is not None:
+        if 'website' in columns and website is not None:
             update_fields.append("website = ?")
             params.append(website)
-        if cpe is not None:
+        if 'cpe' in columns and cpe is not None:
             update_fields.append("cpe = ?")
             params.append(cpe)
             
@@ -519,13 +564,43 @@ def ensure_technology(
             c.execute(update_sql, params)
     else:
         # Insert new technology
-        c.execute('''
-            INSERT INTO technologies 
-            (name, category, description, confidence, website, cpe, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
-            RETURNING id
-        ''', (name, category, description, confidence, website, cpe))
-        tech_id = c.fetchone()[0]
+        # Check which columns exist in the technologies table
+        c.execute("PRAGMA table_info(technologies)")
+        columns = [col[1] for col in c.fetchall()]
+        
+        # Build INSERT statement based on available columns
+        insert_cols = ['name']
+        insert_vals = [name]
+        
+        if 'category' in columns and category is not None:
+            insert_cols.append('category')
+            insert_vals.append(category)
+        if 'description' in columns and description is not None:
+            insert_cols.append('description')
+            insert_vals.append(description)
+        if 'confidence' in columns and confidence is not None:
+            insert_cols.append('confidence')
+            insert_vals.append(confidence)
+        if 'website' in columns and website is not None:
+            insert_cols.append('website')
+            insert_vals.append(website)
+        if 'cpe' in columns and cpe is not None:
+            insert_cols.append('cpe')
+            insert_vals.append(cpe)
+        if 'created_at' in columns:
+            insert_cols.append('created_at')
+            insert_vals.append(None)  # Will use DEFAULT
+        
+        placeholders = ', '.join(['?' if col != 'created_at' else "datetime('now')" for col in insert_cols])
+        insert_vals = [v for i, v in enumerate(insert_vals) if insert_cols[i] != 'created_at']
+        
+        insert_sql = f'''
+            INSERT INTO technologies ({', '.join(insert_cols)})
+            VALUES ({placeholders})
+        '''
+        
+        c.execute(insert_sql, insert_vals)
+        tech_id = c.lastrowid
     
     conn.commit()
     conn.close()
@@ -645,7 +720,6 @@ def add_subdomain_tech(
                     first_detected_at, detection_source, http_headers, http_status,
                     port, protocol, cpe, confidence, metadata
                 ) VALUES (?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'), ?, ?, ?, ?, ?, ?, ?, ?)
-                RETURNING id
             '''
             c.execute(query, (
                 subdomain_id, tech_id, version, version_confidence,
@@ -653,7 +727,7 @@ def add_subdomain_tech(
                 source, headers_json, http_status,
                 port, protocol, cpe, confidence, metadata_json
             ))
-            tech_id = c.fetchone()[0]
+            tech_id = c.lastrowid
         
         conn.commit()
         return tech_id
@@ -1059,6 +1133,153 @@ def get_scan_by_id(scan_id: int, db_path='scan_history.db'):
     try:
         c = conn.cursor()
         c.execute('SELECT * FROM scans WHERE id = ?', (scan_id,))
+        row = c.fetchone()
+        return dict(row) if row else None
+    finally:
+        conn.close()
+
+# ===== SUBDOMAIN AND TECHNOLOGY DETECTION FUNCTIONS =====
+
+def save_domain(domain: str, db_path='scan_history.db') -> int:
+    """Save or get existing domain, return domain_id"""
+    conn = sqlite3.connect(db_path)
+    try:
+        c = conn.cursor()
+        c.execute('SELECT id FROM target_domains WHERE domain = ?', (domain,))
+        row = c.fetchone()
+        if row:
+            return row[0]
+        c.execute('INSERT INTO target_domains (domain) VALUES (?)', (domain,))
+        conn.commit()
+        return c.lastrowid
+    finally:
+        conn.close()
+
+def is_domain_enumerated(domain: str, db_path='scan_history.db') -> bool:
+    """Check if subdomains have already been enumerated for this domain"""
+    conn = sqlite3.connect(db_path)
+    try:
+        c = conn.cursor()
+        c.execute('SELECT subdomains_enumerated FROM target_domains WHERE domain = ?', (domain,))
+        row = c.fetchone()
+        return bool(row and row[0] == 1) if row else False
+    finally:
+        conn.close()
+
+def mark_domain_enumerated(domain: str, db_path='scan_history.db'):
+    """Mark domain as enumerated"""
+    conn = sqlite3.connect(db_path)
+    try:
+        c = conn.cursor()
+        c.execute('''UPDATE target_domains 
+                     SET subdomains_enumerated = 1, 
+                         enumeration_date = CURRENT_TIMESTAMP 
+                     WHERE domain = ?''', (domain,))
+        conn.commit()
+    finally:
+        conn.close()
+
+def save_subdomain(domain_id: int, subdomain: str, status: str = 'pending', db_path='scan_history.db') -> int:
+    """Save subdomain and return subdomain_id"""
+    conn = sqlite3.connect(db_path)
+    try:
+        c = conn.cursor()
+        # Check if subdomain already exists
+        c.execute('SELECT id FROM enum_subdomains WHERE subdomain = ?', (subdomain,))
+        row = c.fetchone()
+        if row:
+            return row[0]
+        c.execute('''INSERT INTO enum_subdomains (domain_id, subdomain, status) 
+                     VALUES (?, ?, ?)''', (domain_id, subdomain, status))
+        conn.commit()
+        return c.lastrowid
+    finally:
+        conn.close()
+
+def get_subdomains_paginated(domain: str, page: int = 1, per_page: int = 10, db_path='scan_history.db'):
+    """Get paginated subdomains for a domain"""
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        c = conn.cursor()
+        offset = (page - 1) * per_page
+        
+        c.execute('''
+            SELECT s.id, s.subdomain, s.status, s.last_scanned, 
+                   COUNT(t.id) as tech_count
+            FROM enum_subdomains s
+            LEFT JOIN target_domains d ON s.domain_id = d.id
+            LEFT JOIN enum_technologies t ON s.id = t.subdomain_id
+            WHERE d.domain = ?
+            GROUP BY s.id
+            ORDER BY s.id
+            LIMIT ? OFFSET ?
+        ''', (domain, per_page, offset))
+        
+        subdomains = [dict(row) for row in c.fetchall()]
+        
+        # Get total count
+        c.execute('''
+            SELECT COUNT(*) FROM enum_subdomains s
+            JOIN target_domains d ON s.domain_id = d.id
+            WHERE d.domain = ?
+        ''', (domain,))
+        total = c.fetchone()[0]
+        
+        return {
+            'subdomains': subdomains,
+            'page': page,
+            'per_page': per_page,
+            'total': total,
+            'total_pages': (total + per_page - 1) // per_page
+        }
+    finally:
+        conn.close()
+
+def save_technology(subdomain_id: int, tech_name: str, tech_version: str, confidence: str = 'Medium', db_path='scan_history.db'):
+    """Save detected technology for a subdomain"""
+    conn = sqlite3.connect(db_path)
+    try:
+        c = conn.cursor()
+        c.execute('''INSERT INTO enum_technologies (subdomain_id, tech_name, tech_version, confidence) 
+                     VALUES (?, ?, ?, ?)''', (subdomain_id, tech_name, tech_version, confidence))
+        conn.commit()
+    finally:
+        conn.close()
+
+def get_technologies_for_subdomain(subdomain_id: int, db_path='scan_history.db'):
+    """Get all technologies detected for a subdomain"""
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        c = conn.cursor()
+        c.execute('''SELECT tech_name, tech_version, confidence, detected_at 
+                     FROM enum_technologies 
+                     WHERE subdomain_id = ?
+                     ORDER BY detected_at DESC''', (subdomain_id,))
+        return [dict(row) for row in c.fetchall()]
+    finally:
+        conn.close()
+
+def update_subdomain_scan_time(subdomain_id: int, db_path='scan_history.db'):
+    """Update the last_scanned timestamp for a subdomain"""
+    conn = sqlite3.connect(db_path)
+    try:
+        c = conn.cursor()
+        c.execute('''UPDATE enum_subdomains 
+                     SET last_scanned = CURRENT_TIMESTAMP 
+                     WHERE id = ?''', (subdomain_id,))
+        conn.commit()
+    finally:
+        conn.close()
+
+def get_subdomain_by_name(subdomain: str, db_path='scan_history.db'):
+    """Get subdomain info by name"""
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        c = conn.cursor()
+        c.execute('SELECT * FROM enum_subdomains WHERE subdomain = ?', (subdomain,))
         row = c.fetchone()
         return dict(row) if row else None
     finally:

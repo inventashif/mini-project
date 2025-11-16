@@ -130,6 +130,9 @@ def verify_patch_with_ai(cve_details: dict, software_name: str, version: str):
     Use Gemini API to verify if the vulnerability/patch applies to the given version.
     Uses a simpler format for more reliable AI responses.
     """
+
+    global _sticky_key_index
+
     # 0) Deterministic known vulnerability overrides
     override = _known_vuln_override(cve_details, software_name, version)
     if override is not None:
@@ -151,7 +154,7 @@ def verify_patch_with_ai(cve_details: dict, software_name: str, version: str):
     """
     headers = {"Content-Type": "application/json"}
     data = {
-        "contents": [{"parts": [{"text": prompt}]}],
+        "contents": [ {"parts": [ {"text": prompt} ]} ],
         "generationConfig": {"temperature": 0, "topP": 0.0}
     }
     ai_text = ""
@@ -184,7 +187,6 @@ def verify_patch_with_ai(cve_details: dict, software_name: str, version: str):
             if ai_text:
                 print(f"[AI] verifier: success with KEY{idx+1}; sticking to this key for future calls")
                 # Stick to this key for future use
-                global _sticky_key_index
                 _sticky_key_index = idx
                 break
         except requests.exceptions.RequestException as e:
@@ -233,10 +235,10 @@ def verify_patch_with_ai(cve_details: dict, software_name: str, version: str):
     else:
         # Fallback to legacy parsing
         txt_up = ai_text.upper()
-        if "AFFECTED\s*:\s*YES" in txt_up or ("YES" in txt_up and "AFFECT" in txt_up):
+        if r"AFFECTED\s*:\s*YES" in txt_up or ("YES" in txt_up and "AFFECT" in txt_up):
             affected = "yes"
             print("[AI] Inferred YES from content")
-        elif "AFFECTED\s*:\s*NO" in txt_up or ("NO" in txt_up and "AFFECT" in txt_up):
+        elif r"AFFECTED\s*:\s*NO" in txt_up or ("NO" in txt_up and "AFFECT" in txt_up):
             affected = "no"
             print("[AI] Inferred NO from content")
 
